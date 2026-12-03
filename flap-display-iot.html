@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Split-Flap Display (JWT Token & Auto Poll)</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --panel: #0a0a0a;
+      --flap-top: #141414;
+      --flap-bottom: #0d0d0d;
+      --text: #ffffff;
+      --num-text: #facc15;
+      --muted: #888888;
+      --border: #262626;
+      --hinge: #000000;
+      --flap-w: 84px;
+      --flap-h: 120px;
+      --flap-gap: 10px;
+      --flip-speed: 100ms;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      padding: 20px;
+    }
+
+    .board-wrapper {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      background: var(--panel);
+      padding: 20px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      width: 100%;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    /* 看板主舞台：自動置中並依字數縮放 */
+    .board-stage {
+      flex: 1;
+      min-height: 280px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: #000000;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .board {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: var(--flap-gap);
+      width: 100%;
+    }
+
+    .board-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--flap-gap);
+    }
+
+    .cell {
+      position: relative;
+      width: var(--flap-w);
+      height: var(--flap-h);
+      perspective: calc(var(--flap-h) * 6.5);
+      border-radius: clamp(6px, calc(var(--flap-w) * 0.12), 16px);
+      background: #000000;
+      border: 1px solid #222222;
+      overflow: hidden;
+      user-select: none;
+      flex-shrink: 0;
+    }
+
+    .cell::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: clamp(2px, calc(var(--flap-h) * 0.022), 4px);
+      background: var(--hinge);
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08);
+      transform: translateY(-50%);
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .half {
+      position: absolute;
+      left: 0;
+      width: 100%;
+      height: 50%;
+      overflow: hidden;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+
+    .half span {
+      position: absolute;
+      left: 0;
+      width: 100%;
+      height: var(--flap-h);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-weight: 700;
+      font-size: calc(var(--flap-h) * 0.66);
+      line-height: 1;
+      color: var(--text);
+    }
+
+    /* 數字字元：黑底黃字 */
+    .half.is-digit {
+      background: #000000;
+    }
+
+    .half.is-digit span {
+      color: var(--num-text);
+    }
+
+    .top-static,
+    .flip-top {
+      top: 0;
+      background: var(--flap-top);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.6);
+    }
+
+    .top-static.is-digit,
+    .flip-top.is-digit {
+      background: #000000;
+    }
+
+    .top-static span,
+    .flip-top span {
+      top: 0;
+    }
+
+    .bottom-static,
+    .flip-bottom {
+      bottom: 0;
+      background: var(--flap-bottom);
+    }
+
+    .bottom-static.is-digit,
+    .flip-bottom.is-digit {
+      background: #000000;
+    }
+
+    .bottom-static span,
+    .flip-bottom span {
+      top: -100%;
+    }
+
+    .top-static { z-index: 1; }
+    .bottom-static { z-index: 1; }
+
+    .flip-top {
+      z-index: 3;
+      transform-origin: 50% 100%;
+      animation: foldTop var(--flip-speed) ease-in forwards;
+    }
+
+    .flip-bottom {
+      z-index: 4;
+      transform-origin: 50% 0%;
+      transform: rotateX(90deg);
+      animation: unfoldBottom var(--flip-speed) ease-out forwards;
+    }
+
+    @keyframes foldTop {
+      0% {
+        transform: rotateX(0deg);
+        filter: brightness(1);
+      }
+      100% {
+        transform: rotateX(-90deg);
+        filter: brightness(0.45);
+      }
+    }
+
+    @keyframes unfoldBottom {
+      0% {
+        transform: rotateX(90deg);
+        filter: brightness(0.45);
+      }
+      100% {
+        transform: rotateX(0deg);
+        filter: brightness(1);
+      }
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: stretch;
+    }
+
+    .input-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 260px;
+      display: flex;
+    }
+
+    .controls textarea {
+      width: 100%;
+      min-height: 62px;
+      padding: 10px 64px 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #000000;
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.4;
+      resize: vertical;
+      outline: none;
+    }
+
+    .controls textarea:focus {
+      border-color: #ffffff;
+    }
+
+    .char-counter {
+      position: absolute;
+      right: 10px;
+      bottom: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    button {
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: 1px solid #ffffff;
+      background: #ffffff;
+      color: #000000;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    button.secondary {
+      background: #000000;
+      color: #ffffff;
+      border-color: var(--border);
+    }
+
+    button:hover {
+      opacity: 0.88;
+    }
+
+    .hint {
+      margin: 0;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .hint code {
+      color: var(--num-text);
+      background: #171717;
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+
+    /* 下方整合區塊：(1) 取得 Token、(2) 定期讀取新資料、(3) 更新 */
+    .bottom-panel {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 16px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .panel-box {
+      background: #000000;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .status-pill {
+      font-size: 11px;
+      color: var(--num-text);
+      background: #141414;
+      border: 1px solid #2e2e2e;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .field code {
+      color: var(--num-text);
+      word-break: break-all;
+    }
+
+    .field input {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0a0a0a;
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .field input:focus {
+      border-color: #ffffff;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    pre.status-output {
+      margin: 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #1e1e1e;
+      background: #0a0a0a;
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      max-height: 175px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div class="board-wrapper">
+    <div class="topbar">
+      <span>SPLIT-FLAP DISPLAY</span>
+      <span id="flapStat">FLAPS: 0 / MAX 128</span>
+    </div>
+
+    <div id="boardStage" class="board-stage">
+      <div id="board" class="board" aria-label="Split flap display"></div>
+    </div>
+
+    <form id="updateForm" class="controls">
+      <div class="input-wrap">
+        <textarea
+          id="dataInput"
+          maxlength="128"
+          placeholder="輸入文字（字數愈少，翻牌愈大，最多 128 字）..."
+        >GATE 08</textarea>
+        <span id="charCount" class="char-counter">0/128</span>
+      </div>
+      <div class="btn-group">
+        <button type="submit">更新顯示</button>
+        <button id="clearBtn" class="secondary" type="button">清空看板</button>
+      </div>
+    </form>
+
+    <p class="hint">
+      試著輸入 <code>2026</code>、<code>GATE 08</code> 或長句測試自動縮放。外部更新可呼叫 <code>window.updateSplitFlap("TEXT")</code> 或 <code>window.postMessage({ type: "SPLIT_FLAP_UPDATE", text: "TEXT" }, "*")</code>。
+    </p>
+
+    <!-- 網頁下方：(1) 取得 Token / (2) 定期讀取新資料 / (3) 更新 -->
+    <section class="bottom-panel" aria-label="ThingsBoard JWT Token、定期讀取與更新">
+      <!-- (1) 取得 Token -->
+      <div class="panel-box">
+        <h3 class="panel-title">
+          <span>(1) 取得 Token</span>
+          <span id="tokenStatus" class="status-pill">未取得</span>
+        </h3>
+
+        <div class="field">
+          <div>預設 Device ID: <code>3564b240-eee1-11f1-bdc8-3b9a6d1ab772</code></div>
+          <label for="baseUrlInput">ThingsBoard Base URL</label>
+          <input id="baseUrlInput" type="text" value="https://eu.thingsboard.cloud" />
+        </div>
+
+        <div class="field">
+          <label for="deviceIdInput">Device ID</label>
+          <input id="deviceIdInput" type="text" value="3564b240-eee1-11f1-bdc8-3b9a6d1ab772" />
+        </div>
+
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" type="email" value="robert.tsai.9527@yopmail.com" />
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" type="password" value="" placeholder="輸入密碼" />
+        </div>
+
+        <div class="btn-row">
+          <button id="loginBtn" type="button">取得 JWT Token</button>
+          <button id="clearTokenBtn" class="secondary" type="button">清除 Token</button>
+        </div>
+
+        <pre id="output" class="status-output">尚未登入</pre>
+      </div>
+
+      <!-- (2) 用 JWT Token 定期讀取新資料 -->
+      <div class="panel-box">
+        <h3 class="panel-title">
+          <span>(2) 用 JWT Token 定期讀取新資料</span>
+          <span id="pollStatus" class="status-pill">已停止</span>
+        </h3>
+
+        <div class="field">
+          <label for="telemetryKeyInput">查詢 Key（預設 <code>text</code>）</label>
+          <input id="telemetryKeyInput" type="text" value="text" />
+        </div>
+
+        <div class="field">
+          <label for="pollIntervalInput">輪詢間隔（秒，最少 1 秒）</label>
+          <input id="pollIntervalInput" type="number" min="1" max="3600" value="3" />
+        </div>
+
+        <div class="btn-row">
+          <button id="fetchBtn" type="button">立即讀取一次</button>
+          <button id="togglePollBtn" class="secondary" type="button">開始定期讀取</button>
+        </div>
+
+        <pre id="pollLog" class="status-output">尚未啟動定期讀取</pre>
+      </div>
+
+      <!-- (3) 更新 -->
+      <div class="panel-box">
+        <h3 class="panel-title">
+          <span>(3) 更新</span>
+          <span id="updateStatus" class="status-pill">就緒</span>
+        </h3>
+
+        <div class="field">
+          <label for="pushTextInput">要更新的文字內容（最多 128 字）</label>
+          <input id="pushTextInput" type="text" maxlength="128" placeholder="輸入新文字..." />
+        </div>
+
+        <div class="btn-row">
+          <button id="applyBoardUpdateBtn" type="button">更新翻牌畫面</button>
+          <button id="pushTelemetryBtn" class="secondary" type="button">寫入 ThingsBoard Telemetry</button>
+        </div>
+
+        <pre id="updateLog" class="status-output">可將最新讀取的資料套用至看板，或主動寫入 ThingsBoard</pre>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const CHARSET = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.-!?/,'\"()&+";
+    const MAX_CHARS = 128;
+    const STEP_INTERVAL = 38;
+    const ASPECT_RATIO = 1.42; // 單張翻牌 高 / 寬 比例
+
+    const stageEl = document.getElementById("boardStage");
+    const boardEl = document.getElementById("board");
+    const formEl = document.getElementById("updateForm");
+    const inputEl = document.getElementById("dataInput");
+    const charCountEl = document.getElementById("charCount");
+    const flapStatEl = document.getElementById("flapStat");
+    const clearBtn = document.getElementById("clearBtn");
+
+    let cells = [];
+    let currentRows = [];
+
+    function isDigit(ch) {
+      return /^[0-9]$/.test(ch);
+    }
+
+    function applyHalfStyle(halfEl, ch) {
+      halfEl.classList.toggle("is-digit", isDigit(ch));
+      halfEl.firstElementChild.textContent = ch;
+    }
+
+    function normalizeChar(ch) {
+      const upper = (ch || " ").toUpperCase();
+      return CHARSET.includes(upper) ? upper : " ";
+    }
+
+    function createCell(initialChar = " ") {
+      const char = normalizeChar(initialChar);
+      const el = document.createElement("div");
+      el.className = "cell";
+
+      const topStatic = document.createElement("div");
+      topStatic.className = "half top-static";
+      topStatic.innerHTML = `<span>${char}</span>`;
+
+      const bottomStatic = document.createElement("div");
+      bottomStatic.className = "half bottom-static";
+      bottomStatic.innerHTML = `<span>${char}</span>`;
+
+      applyHalfStyle(topStatic, char);
+      applyHalfStyle(bottomStatic, char);
+
+      el.append(topStatic, bottomStatic);
+
+      return {
+        el,
+        topStatic,
+        bottomStatic,
+        currentChar: char,
+        targetChar: char,
+        timer: null,
+        startTimer: null
+      };
+    }
+
+    function destroyCell(cell) {
+      if (cell.timer) clearTimeout(cell.timer);
+      if (cell.startTimer) clearTimeout(cell.startTimer);
+      cell.el.remove();
+    }
+
+    function flipOnce(cell, oldChar, newChar) {
+      cell.el.querySelectorAll(".flip-top, .flip-bottom").forEach((n) => n.remove());
+
+      applyHalfStyle(cell.topStatic, newChar);
+      applyHalfStyle(cell.bottomStatic, oldChar);
+
+      const flipTop = document.createElement("div");
+      flipTop.className = "half flip-top";
+      flipTop.innerHTML = `<span>${oldChar}</span>`;
+      applyHalfStyle(flipTop, oldChar);
+
+      const flipBottom = document.createElement("div");
+      flipBottom.className = "half flip-bottom";
+      flipBottom.innerHTML = `<span>${newChar}</span>`;
+      applyHalfStyle(flipBottom, newChar);
+
+      cell.el.append(flipTop, flipBottom);
+
+      const finishFlip = () => {
+        applyHalfStyle(cell.bottomStatic, newChar);
+        flipTop.remove();
+        flipBottom.remove();
+      };
+
+      flipBottom.addEventListener("animationend", finishFlip, { once: true });
+    }
+
+    function stepCell(cell) {
+      if (cell.timer) {
+        clearTimeout(cell.timer);
+        cell.timer = null;
+      }
+
+      if (cell.currentChar === cell.targetChar) return;
+
+      const curIdx = CHARSET.indexOf(cell.currentChar);
+      const nextChar = CHARSET[(curIdx + 1) % CHARSET.length];
+      const prevChar = cell.currentChar;
+
+      cell.currentChar = nextChar;
+      flipOnce(cell, prevChar, nextChar);
+
+      if (cell.currentChar !== cell.targetChar) {
+        const jitter = Math.floor(Math.random() * 14);
+        cell.timer = setTimeout(() => stepCell(cell), STEP_INTERVAL + jitter);
+      }
+    }
+
+    // 依內容與舞台大小自動計算最佳排列與最大翻牌尺寸
+    function layoutAndScale(rawText) {
+      const stageRect = stageEl.getBoundingClientRect();
+      const availW = Math.max(220, stageRect.width - 36);
+      const availH = Math.max(180, stageRect.height - 36);
+
+      const clean = String(rawText ?? "").replace(/\r\n/g, "\n").slice(0, MAX_CHARS);
+      const explicitLines = clean.length > 0 ? clean.split("\n") : [" "];
+
+      const maxLineLen = Math.max(...explicitLines.map((l) => Math.max(1, l.length)));
+
+      let best = { flapW: 28, rows: explicitLines };
+
+      for (let maxCols = 1; maxCols <= Math.min(32, Math.max(1, maxLineLen)); maxCols++) {
+        const wrappedRows = [];
+        for (const line of explicitLines) {
+          if (line.length === 0) {
+            wrappedRows.push(" ");
+          } else {
+            for (let i = 0; i < line.length; i += maxCols) {
+              wrappedRows.push(line.slice(i, i + maxCols));
+            }
+          }
+        }
+
+        const rowCount = wrappedRows.length;
+        const colCount = Math.max(...wrappedRows.map((r) => r.length));
+
+        const gapRatio = 0.14;
+        const wByWidth = availW / (colCount + (colCount - 1) * gapRatio);
+        const hByHeight = availH / (rowCount + (rowCount - 1) * gapRatio);
+        const wByHeight = hByHeight / ASPECT_RATIO;
+
+        const candidateW = Math.floor(Math.min(wByWidth, wByHeight));
+        if (candidateW > best.flapW) {
+          best = { flapW: candidateW, rows: wrappedRows };
+        }
+      }
+
+      const flapW = Math.max(26, Math.min(220, best.flapW));
+      const flapH = Math.round(flapW * ASPECT_RATIO);
+      const gap = Math.max(4, Math.min(18, Math.round(flapW * 0.13)));
+
+      document.documentElement.style.setProperty("--flap-w", `${flapW}px`);
+      document.documentElement.style.setProperty("--flap-h", `${flapH}px`);
+      document.documentElement.style.setProperty("--flap-gap", `${gap}px`);
+
+      return best.rows;
+    }
+
+    function updateCounter() {
+      charCountEl.textContent = `${inputEl.value.length}/${MAX_CHARS}`;
+    }
+
+    window.updateSplitFlap = function (text) {
+      const raw = String(text ?? "").slice(0, MAX_CHARS);
+      inputEl.value = raw;
+      updateCounter();
+
+      currentRows = layoutAndScale(raw);
+
+      const flatChars = currentRows.join("");
+      const neededCount = flatChars.length;
+
+      flapStatEl.textContent = `FLAPS: ${raw.replace(/\n/g, "").length} / MAX ${MAX_CHARS}`;
+
+      while (cells.length > neededCount) {
+        destroyCell(cells.pop());
+      }
+      while (cells.length < neededCount) {
+        cells.push(createCell(" "));
+      }
+
+      boardEl.innerHTML = "";
+      let cellIndex = 0;
+      for (const rowStr of currentRows) {
+        const rowEl = document.createElement("div");
+        rowEl.className = "board-row";
+        for (let i = 0; i < rowStr.length; i++) {
+          const cell = cells[cellIndex++];
+          rowEl.appendChild(cell.el);
+        }
+        boardEl.appendChild(rowEl);
+      }
+
+      const delayStep = Math.max(6, Math.min(35, Math.floor(280 / Math.max(1, neededCount))));
+      cells.forEach((cell, idx) => {
+        if (cell.startTimer) {
+          clearTimeout(cell.startTimer);
+          cell.startTimer = null;
+        }
+        cell.targetChar = normalizeChar(flatChars[idx]);
+        if (cell.currentChar !== cell.targetChar) {
+          cell.startTimer = setTimeout(() => stepCell(cell), idx * delayStep);
+        }
+      });
+    };
+
+    window.addEventListener("message", (event) => {
+      const data = event.data;
+      if (data && data.type === "SPLIT_FLAP_UPDATE" && typeof data.text === "string") {
+        window.updateSplitFlap(data.text);
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      layoutAndScale(inputEl.value);
+    });
+
+    inputEl.addEventListener("input", updateCounter);
+
+    formEl.addEventListener("submit", (e) => {
+      e.preventDefault();
+      window.updateSplitFlap(inputEl.value);
+    });
+
+    clearBtn.addEventListener("click", () => {
+      window.updateSplitFlap("");
+    });
+
+    window.updateSplitFlap(inputEl.value);
+
+    // =========================================================
+    // (1) 取得 Token / (2) 定期讀取新資料 / (3) 更新
+    // =========================================================
+    const DEFAULT_BASE_URL = "https://eu.thingsboard.cloud";
+    const DEFAULT_DEVICE_ID = "3564b240-eee1-11f1-bdc8-3b9a6d1ab772";
+    let jwtToken = sessionStorage.getItem("IOT_JWT_TOKEN") || "";
+
+    const baseUrlInput = document.getElementById("baseUrlInput");
+    const deviceIdInput = document.getElementById("deviceIdInput");
+    const tokenStatusEl = document.getElementById("tokenStatus");
+    const outputEl = document.getElementById("output");
+
+    const telemetryKeyInput = document.getElementById("telemetryKeyInput");
+    const pollIntervalInput = document.getElementById("pollIntervalInput");
+    const pollStatusEl = document.getElementById("pollStatus");
+    const pollLogEl = document.getElementById("pollLog");
+    const togglePollBtn = document.getElementById("togglePollBtn");
+
+    const pushTextInput = document.getElementById("pushTextInput");
+    const updateStatusEl = document.getElementById("updateStatus");
+    const updateLogEl = document.getElementById("updateLog");
+
+    let pollTimer = null;
+    let lastSeenValue = null;
+    let latestFetchedText = "";
+
+    const out = (msg) => {
+      outputEl.textContent = typeof msg === "string" ? msg : JSON.stringify(msg, null, 2);
+    };
+
+    const setPollLog = (msg) => {
+      pollLogEl.textContent = typeof msg === "string" ? msg : JSON.stringify(msg, null, 2);
+    };
+
+    const setUpdateLog = (msg) => {
+      updateLogEl.textContent = typeof msg === "string" ? msg : JSON.stringify(msg, null, 2);
+    };
+
+    function syncTokenBadge() {
+      if (jwtToken) {
+        tokenStatusEl.textContent = "已取得";
+      } else {
+        tokenStatusEl.textContent = "未取得";
+      }
+    }
+
+    function getBaseUrl() {
+      return (baseUrlInput.value.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
+    }
+
+    function getDeviceId() {
+      return deviceIdInput.value.trim() || DEFAULT_DEVICE_ID;
+    }
+
+    function stopPolling(reason = "已停止定期讀取") {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      pollStatusEl.textContent = "已停止";
+      togglePollBtn.textContent = "開始定期讀取";
+      setPollLog(reason);
+    }
+
+    if (jwtToken) {
+      syncTokenBadge();
+      out(`已從 sessionStorage 載入 Token: ${jwtToken.slice(0, 25)}...`);
+    }
+
+    // (1) 取得 JWT Token
+    document.getElementById("loginBtn").addEventListener("click", async () => {
+      const username = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
+      const baseUrl = getBaseUrl();
+
+      try {
+        const res = await fetch(`${baseUrl}/api/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password })
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.token) {
+          throw new Error(data.message || `HTTP ${res.status}`);
+        }
+
+        jwtToken = data.token;
+        sessionStorage.setItem("IOT_JWT_TOKEN", jwtToken);
+        syncTokenBadge();
+        out(`登入成功，JWT Token:\n${jwtToken}`);
+      } catch (err) {
+        syncTokenBadge();
+        out(`登入失敗: ${err.message}`);
+      }
+    });
+
+    document.getElementById("clearTokenBtn").addEventListener("click", () => {
+      jwtToken = "";
+      lastSeenValue = null;
+      sessionStorage.removeItem("IOT_JWT_TOKEN");
+      syncTokenBadge();
+      stopPolling("Token 已清除，已停止定期讀取");
+      out("尚未登入");
+    });
+
+    function extractLatestValue(data, key) {
+      const arr = data?.[key];
+      if (!Array.isArray(arr) || arr.length === 0) return null;
+      const latest = arr[arr.length - 1];
+      if (!latest || latest.value === undefined || latest.value === null) return null;
+      return {
+        value: String(latest.value),
+        ts: latest.ts
+      };
+    }
+
+    // (2) 用 JWT Token 讀取新資料
+    async function fetchTimeseriesData({ autoApply = true, verbose = false } = {}) {
+      if (!jwtToken) {
+        const msg = "請先點「取得 JWT Token」";
+        out(msg);
+        setPollLog(msg);
+        return null;
+      }
+
+      const baseUrl = getBaseUrl();
+      const deviceId = getDeviceId();
+      const key = telemetryKeyInput.value.trim() || "text";
+
+      try {
+        const url = `${baseUrl}/api/plugins/telemetry/DEVICE/${encodeURIComponent(deviceId)}/values/timeseries?keys=${encodeURIComponent(key)}`;
+        const res = await fetch(url, {
+          headers: { "X-Authorization": `Bearer ${jwtToken}` }
+        });
+
+        if (res.status === 401) {
+          jwtToken = "";
+          sessionStorage.removeItem("IOT_JWT_TOKEN");
+          syncTokenBadge();
+          stopPolling("JWT Token 已過期（HTTP 401），請重新取得 Token");
+          out("JWT Token 已過期或無效（HTTP 401），請重新取得 Token");
+          return null;
+        }
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.message || `HTTP ${res.status}`);
+        }
+
+        if (verbose) {
+          out(data);
+        }
+
+        const item = extractLatestValue(data, key);
+        const nowStr = new Date().toLocaleTimeString("zh-TW", { hour12: false });
+
+        if (!item) {
+          setPollLog(`[${nowStr}] 查詢成功，但 "${key}" 尚無資料`);
+          return null;
+        }
+
+        latestFetchedText = item.value;
+        if (!pushTextInput.value) {
+          pushTextInput.value = item.value;
+        }
+
+        const isNew = item.value !== lastSeenValue;
+        lastSeenValue = item.value;
+
+        if (autoApply && isNew && typeof window.updateSplitFlap === "function") {
+          window.updateSplitFlap(item.value);
+          updateStatusEl.textContent = "已同步";
+          setUpdateLog(`[${nowStr}] 偵測到新資料並更新看板: "${item.value}"`);
+        }
+
+        setPollLog(
+          `[${nowStr}] Key: ${key} | 最新值: "${item.value}"` +
+          (item.ts ? ` | TS: ${item.ts}` : "") +
+          (isNew ? " (新資料)" : " (無變動)")
+        );
+        return item.value;
+      } catch (err) {
+        const msg = `查詢失敗: ${err.message}`;
+        if (verbose) out(msg);
+        setPollLog(msg);
+        return null;
+      }
+    }
+
+    document.getElementById("fetchBtn").addEventListener("click", () => {
+      fetchTimeseriesData({ autoApply: true, verbose: true });
+    });
+
+    togglePollBtn.addEventListener("click", () => {
+      if (pollTimer) {
+        stopPolling("已手動停止定期讀取");
+        return;
+      }
+
+      if (!jwtToken) {
+        out("請先取得 JWT Token 再開始定期讀取");
+        setPollLog("尚未取得 JWT Token");
+        return;
+      }
+
+      const sec = Math.max(1, parseInt(pollIntervalInput.value, 10) || 3);
+      pollIntervalInput.value = sec;
+      pollStatusEl.textContent = `每 ${sec}s`;
+      togglePollBtn.textContent = "停止定期讀取";
+      setPollLog(`已啟動定期讀取（每 ${sec} 秒查詢一次）...`);
+
+      fetchTimeseriesData({ autoApply: true, verbose: false });
+      pollTimer = setInterval(() => {
+        fetchTimeseriesData({ autoApply: true, verbose: false });
+      }, sec * 1000);
+    });
+
+    // (3) 更新：立即更新翻牌畫面 或 將文字寫入 ThingsBoard Telemetry
+    document.getElementById("applyBoardUpdateBtn").addEventListener("click", () => {
+      const textToApply = pushTextInput.value || latestFetchedText || inputEl.value;
+      if (typeof window.updateSplitFlap === "function") {
+        window.updateSplitFlap(textToApply);
+        lastSeenValue = textToApply;
+        updateStatusEl.textContent = "已更新";
+        setUpdateLog(`已更新翻牌顯示: "${textToApply}"`);
+      }
+    });
+
+    document.getElementById("pushTelemetryBtn").addEventListener("click", async () => {
+      if (!jwtToken) {
+        updateStatusEl.textContent = "需 Token";
+        return setUpdateLog("請先取得 JWT Token 再寫入 ThingsBoard");
+      }
+
+      const baseUrl = getBaseUrl();
+      const deviceId = getDeviceId();
+      const key = telemetryKeyInput.value.trim() || "text";
+      const val = pushTextInput.value;
+
+      updateStatusEl.textContent = "寫入中";
+      try {
+        const url = `${baseUrl}/api/plugins/telemetry/DEVICE/${encodeURIComponent(deviceId)}/timeseries/ANY`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Authorization": `Bearer ${jwtToken}`
+          },
+          body: JSON.stringify({ [key]: val })
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(errText || `HTTP ${res.status}`);
+        }
+
+        lastSeenValue = val;
+        if (typeof window.updateSplitFlap === "function") {
+          window.updateSplitFlap(val);
+        }
+        updateStatusEl.textContent = "已寫入";
+        setUpdateLog(`已寫入 ThingsBoard (${key} = "${val}") 並更新翻牌畫面`);
+      } catch (err) {
+        updateStatusEl.textContent = "失敗";
+        setUpdateLog(`寫入失敗: ${err.message}`);
+      }
+    });
+  </script>
+</body>
+</html>
+
