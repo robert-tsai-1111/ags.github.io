@@ -10,6 +10,11 @@ ApexDevs 軟體研發團隊
 
 * [Morse Code Flap Board](https://robert-tsai-1111.github.io/ags.github.io/flap-display-iot.html)
 
+ApexIOT 
+
+* [ApexTech IOT Tenant](https://eu.thingsboard.cloud/home)
+
+
 
 ApexTender 公部門標案公開資訊
 https://tender.apextech.github.io
@@ -86,7 +91,10 @@ AGS DI代表: robert.tsai.1111@gmail.com
   
   
 ### [AGS Estate Data Insight 房產資料洞察](https://robert-tsai-1111.github.io/ags.github.io/)  
-  
+ 
+Data Source
+https://datastudio.google.com/reporting/8712115c-ee4a-4bd0-b015-4fa5b7d6af97/page/irIFG
+ 
 AGS Estate - Hsinchu 新竹房產資料洞察. 
 * [新竹法院 法拍屋(程序)](https://robert-tsai-1111.github.io/ags.github.io/ags_jud_C521_Hsinchu.html). 
 * [新竹法院 法拍屋(應買)](https://robert-tsai-1111.github.io/ags.github.io/ags_jud_Hsinchu.html). 
